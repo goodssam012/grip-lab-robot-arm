@@ -158,6 +158,7 @@
           <label><input type="checkbox" id="setGuide"> 학습 최적값 가이드</label>
           <label><input type="checkbox" id="setSave"> 시연 자동 저장</label>
           <label><input type="checkbox" id="setNext"> 자동 다음 과제</label>
+          <label title="손을 편 채 물체를 잡을 수 있는 자리까지 내려가면 로봇 손이 스스로 닫힙니다(카메라 손가락을 쓸 때는 꺼짐)"><input type="checkbox" id="setAutoGrip"> 🤏 자동 쥐기</label>
         </div>
       </div>
       <div class="card">
@@ -171,6 +172,7 @@
           <span><kbd>↑</kbd><kbd>↓</kbd></span><span>팔을 접어 올리기 / 펴서 내리기</span>
           <span>📷 웹캠</span><span>손가락을 쥐면 잡고 펴면 놓기 · 손을 몸 중심선 좌우로 옮기면 회전 · 팔을 들거나 어깨를 뒤로 당기면 팔 접기(내리거나 앞으로 밀면 펴기)</span>
           <span><kbd>X</kbd> / <kbd>Z</kbd></span><span>손가락 오므리기 / 펴기 (카메라 없을 때)</span>
+          <span>🤏 자동 쥐기</span><span>손을 편 채 물체 위치까지 내려가 잠시 멈추면 저절로 쥡니다. 놓을 때는 Z 또는 「펴기」</span>
           <span><kbd>Shift</kbd></span><span>누르고 있으면 정밀(느리게)</span>
           <span><kbd>N</kbd> / <kbd>Space</kbd></span><span>새 과제 / 자동 수행</span>
           <span>📱 모바일</span><span>기울기 센서: 좌우로 기울이면 회전, 앞뒤로 기울이면 팔 접기/펴기</span>
@@ -278,6 +280,7 @@
       <li><b>손(카메라)</b>: 손을 움켜쥐면 로봇 손가락이 오므라들고, 펴면 벌어집니다. 다섯 손가락(엄지·검지·중지·약지·소지)이 로봇 손가락 다섯 개에 각각 전달됩니다.</li>
       <li><b>팔(웹캠)</b>: 손을 몸 중심선의 오른쪽·왼쪽으로 옮기면 로봇팔이 그쪽으로 회전합니다. 팔을 들어 올리거나 어깨를 뒤로 당기면 로봇팔이 위로 접히고, 내리거나 앞으로 밀면 펴져 내려갑니다. 팔이 화면에 안 보일 때는 키보드 ←→(회전), ↑↓(접기/펴기)를 씁니다.</li>
       <li><b>충돌</b>: 손은 물체를 통과하지 못합니다. 옆에서 밀고 들어가면 막히고 화면에 경고가 뜹니다. 팔을 접어 올려 물체 위로 넘어간 뒤 내려서 잡으세요.</li>
+      <li><b>자동 쥐기</b>: 기울기 센서·화면 버튼·키보드로 조작할 때는 손을 편 채 물체를 잡을 수 있는 자리까지 내려가 잠시 멈추면 로봇 손이 저절로 닫힙니다. 학습한 물체는 학습한 최적 힘으로, 아니면 미끄러지지 않을 만큼의 힘으로 쥡니다. 「과제」 탭에서 끌 수 있습니다.</li>
       <li><b>순서</b>: 손을 펴고 팔을 들어 로봇팔 접기 → 손을 물체 쪽으로 옮겨 회전 → 팔을 내려 펴기 → 손가락 쥐기 → 손을 초록 받침 쪽으로 옮기기 → 손 펴기 → 팔 들기.</li>
     </ul>
     <h3>2. 힘은 어떻게 정해지나</h3>
@@ -400,7 +403,7 @@ const OUT = {
   collision:    { t: '장애물 충돌', ic: '🚧', cls: 'warn', msg: '장애물에 부딪혔습니다' },
   miss:         { t: '목표 밖',     ic: '❌', cls: 'warn', msg: '목표 영역 밖에 놓았습니다' },
 };
-const SRC = { camera: '카메라', manual: '키보드', synthetic: '가상', auto: '로봇' };
+const SRC = { camera: '카메라', manual: '키보드', synthetic: '가상', auto: '로봇', assist: '자동쥐기' };
 
 /* ============================================================ 상태 */
 const S = {
@@ -413,7 +416,7 @@ const S = {
   force: { ...five(0), N: 0, req: 0 }, aligned: false, hd: 0, vd: 0,
   prevMaxCmd: 0, cmdRate: 0, slipT: 0, align: { track: false, ok: false },
   trial: null, lastOutcome: null,
-  settings: Object.assign({ armCam: true, camYaw: 1, camLift: 1, camDepth: 0.8, hint: false, guide: true, autoNext: false, saveDemos: true, mirror: true, gain: 1, depth: 1, arm: 'right', fixed: 'random' }, store.get('griplab.settings', {})),
+  settings: Object.assign({ autoGrip: true, armCam: true, camYaw: 1, camLift: 1, camDepth: 0.8, hint: false, guide: true, autoNext: false, saveDemos: true, mirror: true, gain: 1, depth: 1, arm: 'right', fixed: 'random' }, store.get('griplab.settings', {})),
 };
 const saveSettings = () => store.set('griplab.settings', S.settings);
 
@@ -713,7 +716,7 @@ function newTask(k, same = false) {
   T.zoneMat = zoneMat;
   const os = S.obj; os.mesh = makeObjMesh(T.key); taskGroup.add(os.mesh);
   os.pos.set(T.ox, PLANE_Y, T.oz); os.vel.set(0, 0, 0); os.held = false; os.lifted = false; os.resting = true; os.broken = false; os.mesh.position.copy(os.pos);
-  S.phase = 'ready'; S.slipT = 0; S.align.track = false; S.align.ok = false; S.lastOutcome = null;
+  S.phase = 'ready'; S.slipT = 0; S.align.track = false; S.align.ok = false; S.lastOutcome = null; autoGripReset();
   S.trial = { src: null, Ns: [], heldNs: [], maxN: 0, peakAcc: 0, liftT: 0, relT: 0, maxBottom: 0, releaseH: 0, curls: null, preMin: 9, shares: [] };
   renderTaskCard(); renderObjGrid();
   // 새 물체·받침이 마침 손이 있는 자리에 놓였으면 팔을 접어 올려 비켜 준다
@@ -789,7 +792,7 @@ function physicsStep(dt) {
 
   if (!os.held && near && S.phase === 'ready' && gripping) {
     os.held = true; os.lifted = false; os.off.copy(os.pos).sub(tcp); S.slipT = 0; os.centerT = 0.3;
-    tr.src = AUTO.running ? 'auto' : (S.cam.valid ? 'camera' : 'manual');
+    tr.src = AUTO.running ? 'auto' : tr.assist ? 'assist' : (S.cam.valid ? 'camera' : 'manual');
   }
   if (os.held) {
     if (os.centerT > 0) {                                   // 손가락이 오므라들며 물체를 손 가운데로 민다
@@ -912,7 +915,36 @@ function manualInput(dt) {
 }
 function noteTouch(q) { if (q.pen > 1e-4 && performance.now() > (S.touchMute || 0)) { S.touchUntil = performance.now() + 900; S.touchWhat = q.what; S.touchN = (S.touchN || 0) + 1; } }
 function poseTest(yaw, lift) { robot.setPose(yaw, lift); robot.update(); return handPenetration(); }
+/* ---------- 자동 쥐기: 손을 편 채 물체를 잡을 수 있는 자리까지 내려오면 로봇 손이 스스로 닫힌다
+   (카메라 손가락으로 쥘 때는 사람 손이 우선이라 쓰지 않는다. 기울기·화면 버튼·키보드로 조작할 때를 돕는다) */
+const AG = { armed: true, dwell: 0, ramp: null };
+function autoGripTarget(T) {                              // 쥘 힘: 학습한 최적 힘이 있으면 그 값, 없으면 미끄러지지 않을 만큼(정지 하중의 1.4배)
+  const p = POLICIES[T.key], F = p ? p.F : 1.4 * T.o.mass * G / (2 * T.mu);
+  return { F, g: clamp(cmdForForce(F, T.cC) / GR.cmdScale, 0, 1), learned: !!p };
+}
+function autoGripReset() { AG.armed = true; AG.dwell = 0; AG.ramp = null; }
+function autoGripStep(dt) {
+  const T = S.task, os = S.obj;
+  if (!T || !S.settings.autoGrip || S.cam.valid) { AG.ramp = null; AG.dwell = 0; return; }
+  if (AG.ramp) {                                          // 0.55초 동안 부드럽게 오므린다(X·Z 키나 버튼을 누르면 사람이 넘겨받는다)
+    if (KEYS.has('z') || KEYS.has('x')) { AG.ramp = null; return; }
+    AG.ramp.t += dt; const u = clamp(AG.ramp.t / 0.55, 0, 1);
+    S.grip = lerp(AG.ramp.from, AG.ramp.to, minJerk(u)); syncGripUI();
+    if (u >= 1) AG.ramp = null;
+    return;
+  }
+  const tcp = robot.tcp, hd = Math.hypot(tcp.x - os.pos.x, tcp.z - os.pos.z), vd = tcp.y - os.pos.y, tol = alignTol(T.o);
+  const inPlace = S.phase === 'ready' && !os.held && os.resting && !os.broken && hd < tol && Math.abs(vd) < Math.max(0.006, T.o.h * 0.12);
+  if (!inPlace) {                                         // 물체에서 벗어나면 다시 쥘 준비를 한다(놓은 자리에서 바로 다시 쥐지 않게)
+    AG.dwell = 0; if (hd > tol + 0.02 || vd > T.o.h * 0.5) AG.armed = true; return;
+  }
+  if (!AG.armed || S.grip * GR.cmdScale >= T.cC) return;  // 이미 쥐었거나 손이 닫혀 있으면 하지 않는다
+  if ((AG.dwell += dt) < 0.2) return;                     // 0.2초 머물면 쥔다(스쳐 지나갈 때는 쥐지 않게)
+  const tg = autoGripTarget(T); AG.armed = false; AG.dwell = 0; AG.ramp = { from: S.grip, to: tg.g, t: 0 }; S.trial.assist = true;
+  toast('🤏 자동으로 쥐었습니다', 'ok', `${tg.learned ? '학습한 최적 힘' : '미끄러지지 않을 만큼의 힘'} ${tg.F.toFixed(1)} N · 놓을 때는 「펴기」(Z)`);
+}
 function controlStep(dt) {
+  autoGripStep(dt);
   const c = S.cam.valid ? S.cam.curls : null;             // 손가락: 카메라가 손을 보고 있으면 손, 아니면 슬라이더
   for (const k of FK) robot.cmd[k] = (c ? c[k] : S.grip) * GR.cmdScale;
   // 축마다 임계 감쇠 서보(속도·가속 한계 포함): 입력 떨림을 걸러내고 실제 로봇 관절처럼 따라간다
@@ -1235,7 +1267,7 @@ function drawOverlay(hr, hi, pr, P) {
 const BOUNDS = [[Math.log(0.2), Math.log(FMAX)], [0.5, 4]], FLOOR = [0.02, 0.03];   // 학습 변수: 쥐는 힘(로그), 회전 운반 시간
 const vecToPol = v => ({ F: Math.exp(v[0]), T: v[1] });
 function priorFromDemos(k) {
-  const d = DEMOS.filter(x => x.obj === k), ok = d.filter(x => x.outcome === 'success' && x.gripN > 0);
+  const d = DEMOS.filter(x => x.obj === k && x.src !== 'assist'), ok = d.filter(x => x.outcome === 'success' && x.gripN > 0);
   const sl = d.filter(x => x.outcome === 'slip' && x.gripN > 0), cr = d.filter(x => x.outcome === 'crush' && x.maxN > 0), db = d.filter(x => x.outcome === 'drop-break');
   let lo = sl.length ? Math.max(...sl.map(x => x.gripN)) : null, hi = cr.length ? Math.min(...cr.map(x => x.maxN)) : null;
   if (lo != null && hi != null && lo >= hi) lo = median(sl.map(x => x.gripN));
@@ -1374,7 +1406,7 @@ function drawForceWin() {
     const dash = (F, col) => { ctx.strokeStyle = col; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(X(F), T); ctx.lineTo(X(F), h - B); ctx.stroke(); ctx.setLineDash([]); };
     dash(o.mass * G / (2 * o.mu), '#4cc3ff'); if (o.breakF < 60) dash(o.breakF, '#ff5a6a');
   }
-  DEMOS.filter(d => d.obj === k).slice(-400).forEach((d, n) => {
+  DEMOS.filter(d => d.obj === k && d.src !== 'assist').slice(-400).forEach((d, n) => {
     const i = rows.findIndex(r => r[2].includes(d.outcome)); if (i < 0) return; const F = d.outcome === 'crush' ? d.maxN : d.gripN; if (!(F > 0)) return;
     const y = T + rh * (i + 0.2 + 0.6 * ((n * 0.618) % 1));
     ctx.beginPath(); ctx.arc(X(F), y, 3, 0, 7);
@@ -1382,7 +1414,7 @@ function drawForceWin() {
   });
   const Fl = LEARN.running && LEARN.key === k ? Math.exp(LEARN.mean[0]) : p?.F;
   if (Fl) { ctx.strokeStyle = '#3ddc97'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(Fl), T - 4); ctx.lineTo(X(Fl), h - B); ctx.stroke(); ctx.fillStyle = '#3ddc97'; const tx = `학습 ${Fl.toFixed(2)} N`; ctx.fillText(tx, Math.min(X(Fl) + 4, w - ctx.measureText(tx).width - 4), T + 2); }
-  if (!DEMOS.some(d => d.obj === k)) { ctx.fillStyle = '#8597ad'; ctx.fillText('이 물체의 시연이 아직 없습니다 (●직접 ○가상)', L + 8, h / 2); }
+  if (!DEMOS.some(d => d.obj === k && d.src !== 'assist')) { ctx.fillStyle = '#8597ad'; ctx.fillText('이 물체의 시연이 아직 없습니다 (●직접 ○가상)', L + 8, h / 2); }
 }
 function runCompare() {
   const rows = OBJ_KEYS.map(k => {
@@ -1411,7 +1443,7 @@ function updateHUD() {
     else if (S.phase === 'released') state = '놓는 중';
     else if (S.phase === 'carry') { state = !onTgt ? `초록 받침으로 회전 ${arrow}` : robot.lift > 0.03 ? '초록 받침 위 — ↓ 로 팔을 내리세요' : '초록 받침 위 — 손을 펴서 놓으세요'; cls = 'ok'; }
     else if (os.held) { if (f.N >= f.req) { state = '잡음 — 회전해서 옮기세요'; cls = 'ok'; } else { state = '접촉 — 힘 부족'; cls = 'warn'; } }
-    else if (S.aligned) state = S.align.ok ? '정렬됨 — 손가락을 오므리세요' : '손을 먼저 벌리세요';
+    else if (S.aligned) state = S.align.ok ? (S.settings.autoGrip && !S.cam.valid ? '정렬됨 — 잠시 멈추면 자동으로 쥡니다' : '정렬됨 — 손가락을 오므리세요') : '손을 먼저 벌리세요';
     else state = onTgt && robot.lift > 0.03 ? '물체 위 — 손을 편 채 ↓ 로 팔을 내리세요' : `물체 쪽으로 회전 ${arrow}`;
     fill.style.background = !os.held ? '#5d6e86' : st.hint ? (f.N < f.req ? 'var(--warn)' : f.N > T.breakF * 0.85 ? 'var(--bad)' : 'var(--ok)') : 'var(--accent)';
   }
@@ -1466,7 +1498,7 @@ $('objGrid').onclick = e => { const b = e.target.closest('button'); if (!b) retu
 $('btnNew').onclick = () => newTask(); $('btnRetry').onclick = () => newTask(null, true);
 $('gripSlider').oninput = e => { S.grip = +e.target.value; $('gripVal').textContent = Math.round(S.grip * 100) + '%'; };
 const bindCheck = (id, k, fn) => { const el = $(id); el.checked = S.settings[k]; el.onchange = () => { S.settings[k] = el.checked; saveSettings(); fn?.(); }; };
-bindCheck('setHint', 'hint', () => { renderTaskCard(); drawForceWin(); }); bindCheck('setGuide', 'guide'); bindCheck('setSave', 'saveDemos'); bindCheck('setNext', 'autoNext');
+bindCheck('setHint', 'hint', () => { renderTaskCard(); drawForceWin(); }); bindCheck('setGuide', 'guide'); bindCheck('setSave', 'saveDemos'); bindCheck('setNext', 'autoNext'); bindCheck('setAutoGrip', 'autoGrip', autoGripReset);
 $('btnTilt').onclick = toggleTilt;
 // 터치 기기: 화면 버튼(누르고 있는 동안 해당 키를 누른 것과 같다) + 기울기 센서 버튼
 if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || location.search.includes('touch')) { $('touchPad').classList.remove('hidden'); $('btnTilt').classList.remove('hidden'); }
